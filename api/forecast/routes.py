@@ -62,6 +62,18 @@ def _load_store_details() -> pd.DataFrame:
     return data.drop_duplicates("Store").set_index("Store")
 
 
+@lru_cache(maxsize=1)
+def _load_date_range() -> tuple[str, str]:
+    dates = pd.read_csv(DATA_PATH, usecols=["Date"], parse_dates=["Date"])["Date"]
+    return dates.min().date().isoformat(), dates.max().date().isoformat()
+
+
+@router.get("/meta/date-range")
+def get_date_range():
+    first_date, last_date = _load_date_range()
+    return {"first_date": first_date, "last_date": last_date}
+
+
 @router.get("/stores/{store_id}")
 def get_store_details(store_id: int):
     details = _load_store_details()

@@ -162,6 +162,7 @@ select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(121, 168, 2
 .store-summary strong, .store-summary small { display: block; }
 .store-summary strong { font-size: 11px; }
 .store-summary small { margin-top: 3px; color: var(--muted); font-size: 10px; }
+.date-warning { grid-column: 1 / -1; padding: 11px 13px; border: 1px solid rgba(255, 142, 158, .45); border-radius: 11px; background: rgba(255, 142, 158, .1); color: #ffb8c2; font-size: 12px; line-height: 1.5; }
 .toggle-row { display: flex; gap: 18px; align-items: center; min-height: 47px; }
 .toggle-label { display: flex; align-items: center; gap: 9px; margin: 0; color: var(--muted); cursor: pointer; }
 .toggle-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }

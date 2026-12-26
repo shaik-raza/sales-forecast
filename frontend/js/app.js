@@ -28,6 +28,7 @@ let predictionChart = null;
 let historyChart = null;
 let compareStoreDetails = null;
 let historyRecords = [];
+let forecastDateRange = null;
 const MODEL_COLORS = {
   ensemble: "#b28cff",
   xgboost: "#79a8ff",
@@ -35,6 +36,10 @@ const MODEL_COLORS = {
   catboost: "#ffbd72",
   random_forest: "#ff8e9e",
 };
+
+function formatCompetitionDistance(distance) {
+  return `${Number(distance).toLocaleString("en-US", { maximumFractionDigits: 0 })} m`;
+}
 
 function applyTheme(theme) {
   const light = theme === "light";
@@ -95,8 +100,37 @@ function renderStoreSummary(details) {
   storeSummary.innerHTML = `
     <span class="summary-icon">⌂</span>
     <div><strong>Store ${details.Store}</strong>
-    <small>Type ${details.StoreType} · Assortment ${details.Assortment} · Competition ${details.CompetitionDistance.toLocaleString()} km</small></div>
+    <small>Type ${details.StoreType} · Assortment ${details.Assortment} · Competition ${formatCompetitionDistance(details.CompetitionDistance)}</small></div>
   `;
+}
+
+function updateForecastDateWarning() {
+  const dateInput = document.querySelector("#forecast-date");
+  const warning = document.querySelector("#forecast-date-warning");
+  if (!forecastDateRange || !dateInput.value) {
+    warning.hidden = true;
+    return false;
+  }
+  const outOfRange = dateInput.value < forecastDateRange.first_date
+    || dateInput.value > forecastDateRange.last_date;
+  warning.hidden = !outOfRange;
+  if (outOfRange) {
+    warning.textContent = `No sales history exists for this date, so the lag features can't be computed. Pick a date between ${forecastDateRange.first_date} and ${forecastDateRange.last_date}.`;
+  }
+  return outOfRange;
+}
+
+async function loadForecastDateRange() {
+  try {
+    forecastDateRange = await apiRequest("/meta/date-range");
+    const dateInput = document.querySelector("#forecast-date");
+    dateInput.min = forecastDateRange.first_date;
+    dateInput.max = forecastDateRange.last_date;
+    dateInput.value = forecastDateRange.last_date;
+    updateForecastDateWarning();
+  } catch (error) {
+    showToast(`Could not load the available date range: ${error.message}`);
+  }
 }
 
 async function loadStoreDetails() {
@@ -230,8 +264,9 @@ async function loadDashboard() {
     document.querySelector(".history-loading").hidden = true;
     showToast(error.message);
   }
+}
 
-  function comparePayload() {
+function comparePayload() {
     const dateText = document.querySelector("#compare-date").value;
     const date = new Date(`${dateText}T00:00:00`);
     return {
@@ -248,7 +283,7 @@ async function loadDashboard() {
     };
   }
 
-  async function loadCompareStore() {
+async function loadCompareStore() {
     const storeId = Number(document.querySelector("#compare-store").value);
     const summary = document.querySelector("#compare-store-summary");
     if (!Number.isInteger(storeId) || storeId < 1 || storeId > 1115) {
@@ -258,7 +293,7 @@ async function loadDashboard() {
     }
     try {
       compareStoreDetails = await apiRequest(`/stores/${storeId}`);
-      summary.innerHTML = `<span class="summary-icon">⌂</span><div><strong>Store ${compareStoreDetails.Store}</strong><small>Type ${compareStoreDetails.StoreType} · Assortment ${compareStoreDetails.Assortment} · Competition ${compareStoreDetails.CompetitionDistance.toLocaleString()} km</small></div>`;
+      summary.innerHTML = `<span class="summary-icon">⌂</span><div><strong>Store ${compareStoreDetails.Store}</strong><small>Type ${compareStoreDetails.StoreType} · Assortment ${compareStoreDetails.Assortment} · Competition ${formatCompetitionDistance(compareStoreDetails.CompetitionDistance)}</small></div>`;
     } catch (error) {
       compareStoreDetails = null;
       summary.innerHTML = `<span class="summary-icon">!</span><div><strong>Store not found</strong><small>${error.message}</small></div>`;
@@ -266,7 +301,7 @@ async function loadDashboard() {
     }
   }
 
-  function renderComparison(predictions, metrics) {
+function renderComparison(predictions, metrics) {
     const names = Object.keys(predictions);
     if (predictionChart) predictionChart.destroy();
     predictionChart = new Chart(document.querySelector("#prediction-chart"), {
@@ -315,7 +350,7 @@ async function loadDashboard() {
     document.querySelector("#compare-output").hidden = false;
   }
 
-  function filteredHistory() {
+function filteredHistory() {
     const storeFilter = document.querySelector("#history-store-filter").value.trim();
     const modelFilter = document.querySelector("#history-model-filter").value;
     const sort = document.querySelector("#history-sort").value;
@@ -333,7 +368,7 @@ async function loadDashboard() {
     return records;
   }
 
-  function renderHistoryChart(records) {
+function renderHistoryChart(records) {
     if (historyChart) historyChart.destroy();
     const chronological = [...records].sort(
       (left, right) => new Date(left.requested_at) - new Date(right.requested_at),
@@ -366,7 +401,7 @@ async function loadDashboard() {
     });
   }
 
-  function renderHistory() {
+function renderHistory() {
     const records = filteredHistory();
     const empty = document.querySelector("#history-empty");
     const table = document.querySelector("#history-table-wrap");
@@ -392,7 +427,7 @@ async function loadDashboard() {
     renderHistoryChart(records);
   }
 
-  function populateHistoryModels() {
+function populateHistoryModels() {
     const select = document.querySelector("#history-model-filter");
     const models = [...new Set(historyRecords.map((record) => record.model_used))].sort();
     select.innerHTML = '<option value="">All models</option>' + models.map((model) => (
@@ -400,7 +435,7 @@ async function loadDashboard() {
     )).join("");
   }
 
-  function downloadHistoryCsv() {
+function downloadHistoryCsv() {
     const records = filteredHistory();
     if (records.length === 0) {
       showToast("There is no history to download.");
@@ -418,14 +453,13 @@ async function loadDashboard() {
     URL.revokeObjectURL(link.href);
   }
 
-  async function loadHistory() {
+async function loadHistory() {
     try {
       historyRecords = await apiRequest("/history");
       populateHistoryModels();
       renderHistory();
     } catch (error) {
       showToast(error.message);
-    }
   }
 }
 
@@ -478,9 +512,12 @@ signupTab.addEventListener("click", () => {
 
 forecastStore.addEventListener("change", loadStoreDetails);
 forecastStore.addEventListener("blur", loadStoreDetails);
+document.querySelector("#forecast-date").addEventListener("input", updateForecastDateWarning);
+document.querySelector("#forecast-date").addEventListener("change", updateForecastDateWarning);
 
 forecastForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (updateForecastDateWarning()) return;
   if (!forecastForm.reportValidity()) return;
   if (!selectedStore || selectedStore.Store !== Number(forecastStore.value)) {
     await loadStoreDetails();
@@ -568,4 +605,5 @@ window.addEventListener("hashchange", showView);
 applyTheme(localStorage.getItem("theme") || "dark");
 updateAuthMode();
 updateShell();
+loadForecastDateRange();
 showView();
