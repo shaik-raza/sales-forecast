@@ -4,3 +4,4 @@ __pycache__/
 .env
 Data/raw/
 sales_forecast.db
+catboost_info/

@@ -144,7 +144,12 @@ select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(121, 168, 2
 .history-chart-panel { margin-bottom: 22px; padding: 22px; border: 1px solid rgba(151, 164, 255, .13); border-radius: 17px; background: rgba(5, 7, 18, .24); }
 .history-chart-panel .chart-wrap { height: 280px; }
 .history-table-wrap { overflow-x: auto; }
-.history-table { min-width: 520px; }
+.history-table { min-width: 520px; table-layout: fixed; }
+.history-table th, .history-table td { text-align: left; }
+.history-table th:nth-child(1), .history-table td:nth-child(1) { width: 34%; }
+.history-table th:nth-child(2), .history-table td:nth-child(2) { width: 12%; }
+.history-table th:nth-child(3), .history-table td:nth-child(3) { width: 24%; }
+.history-table th:nth-child(4), .history-table td:nth-child(4) { width: 30%; text-align: right; }
 .history-table td { color: #cbd2f0; }
 .history-table td:nth-child(2) { color: var(--blue); }
 .history-table td:last-child { color: var(--text); font-weight: 600; }

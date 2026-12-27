@@ -30,6 +30,7 @@ let compareStoreDetails = null;
 let historyRecords = [];
 let forecastDateRange = null;
 const MODEL_COLORS = {
+  baseline: "#9da5c4",
   ensemble: "#b28cff",
   xgboost: "#79a8ff",
   lightgbm: "#70e6b0",
@@ -191,7 +192,8 @@ function metricValue(metrics, key) {
 
 function renderDashboard(metrics, history) {
   const entries = Object.entries(metrics);
-  const best = entries.reduce((winner, current) => (
+  const modelEntries = entries.filter(([name]) => name !== "baseline");
+  const best = modelEntries.reduce((winner, current) => (
     Number(current[1].RMSPE) < Number(winner[1].RMSPE) ? current : winner
   ));
   const cards = [
@@ -335,9 +337,10 @@ function renderComparison(predictions, metrics) {
       ["R2", "R²", true],
     ];
     const modelNames = Object.keys(metrics);
+    const candidateNames = modelNames.filter((name) => name !== "baseline");
     const bestValues = Object.fromEntries(metricKeys.map(([key, , higher]) => [
       key,
-      Math[higher ? "max" : "min"](...modelNames.map((name) => Number(metrics[name][key]))),
+      Math[higher ? "max" : "min"](...candidateNames.map((name) => Number(metrics[name][key]))),
     ]));
     document.querySelector("#metrics-table-body").innerHTML = modelNames.map((name) => `
       <tr>
@@ -345,8 +348,8 @@ function renderComparison(predictions, metrics) {
         ${metricKeys.map(([key]) => `<td class="${Number(metrics[name][key]) === bestValues[key] ? "best-cell" : ""}">${Number(metrics[name][key]).toFixed(key === "R2" ? 4 : 2)}${["MAPE", "RMSPE"].includes(key) ? "%" : ""}</td>`).join("")}
       </tr>
     `).join("");
-    const best = modelNames.reduce((winner, name) => Number(metrics[name].RMSPE) < Number(metrics[winner].RMSPE) ? name : winner, modelNames[0]);
-    document.querySelector("#best-sentence").innerHTML = `Based on validation RMSPE, <strong>${best.replace("_", " ")}</strong> is the best model for this dataset.`;
+    const best = candidateNames.reduce((winner, name) => Number(metrics[name].RMSPE) < Number(metrics[winner].RMSPE) ? name : winner, candidateNames[0]);
+    document.querySelector("#best-sentence").innerHTML = `Based on test RMSPE on the final 6 weeks, <strong>${best.replace("_", " ")}</strong> is the best model for this dataset.`;
     document.querySelector("#compare-output").hidden = false;
   }
 

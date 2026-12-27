@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -14,21 +14,66 @@ def time_based_split(
     data: pd.DataFrame,
     date_column: str = "Date",
     validation_weeks: int = 6,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Split rows chronologically, reserving the final weeks for validation."""
-    if validation_weeks <= 0:
-        raise ValueError("validation_weeks must be greater than zero")
+    test_weeks: int = 6,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Split data by date into training, validation, and final test periods."""
+    if validation_weeks <= 0 or test_weeks <= 0:
+        raise ValueError("validation_weeks and test_weeks must be greater than zero")
     if date_column not in data.columns:
         raise KeyError(f"Missing date column: {date_column}")
 
     dates = pd.to_datetime(data[date_column], errors="raise")
-    split_date = dates.max() - pd.Timedelta(weeks=validation_weeks)
-    train = data.loc[dates <= split_date].copy()
-    validation = data.loc[dates > split_date].copy()
+    if dates.empty or dates.isna().any():
+        raise ValueError("Date column must contain non-missing dates")
+    latest_date = dates.max()
+    test_start = latest_date - pd.Timedelta(weeks=test_weeks)
+    validation_start = latest_date - pd.Timedelta(
+        weeks=validation_weeks + test_weeks
+    )
+    train = data.loc[dates <= validation_start].copy()
+    validation = data.loc[
+        (dates > validation_start) & (dates <= test_start)
+    ].copy()
+    test = data.loc[dates > test_start].copy()
 
-    if train.empty or validation.empty:
-        raise ValueError("Time-based split must produce non-empty train and validation sets")
-    return train, validation
+    if train.empty or validation.empty or test.empty:
+        raise ValueError(
+            "Time-based split must produce non-empty train, validation, and test sets"
+        )
+    return train, validation, test
+
+
+def chronological_date_folds(
+    dates: pd.Series,
+    n_splits: int = 3,
+    validation_weeks: int = 6,
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Yield expanding folds with consecutive, whole-date validation periods."""
+    if n_splits <= 0 or validation_weeks <= 0:
+        raise ValueError("n_splits and validation_weeks must be greater than zero")
+
+    date_values = pd.to_datetime(dates, errors="raise")
+    if date_values.empty or date_values.isna().any():
+        raise ValueError("dates must contain non-missing values")
+    date_values = date_values.dt.normalize().reset_index(drop=True)
+
+    period = pd.Timedelta(weeks=validation_weeks)
+    day = pd.Timedelta(days=1)
+    final_date = date_values.max()
+    for fold_number in range(n_splits):
+        validation_end = final_date - period * (n_splits - fold_number - 1)
+        validation_start = validation_end - period + day
+        train_mask = date_values < validation_start
+        validation_mask = date_values.between(validation_start, validation_end)
+        if not train_mask.any() or not validation_mask.any():
+            raise ValueError(
+                "Dates must provide training rows before each validation period "
+                "and rows within every validation period"
+            )
+        yield (
+            np.flatnonzero(train_mask.to_numpy()),
+            np.flatnonzero(validation_mask.to_numpy()),
+        )
 
 
 def regression_metrics(

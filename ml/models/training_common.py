@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -10,9 +11,12 @@ import joblib
 import numpy as np
 import optuna
 import pandas as pd
-from sklearn.model_selection import TimeSeriesSplit
 
-from ml.evaluate import regression_metrics, time_based_split
+from ml.evaluate import (
+    chronological_date_folds,
+    regression_metrics,
+    time_based_split,
+)
 from ml.features import FEATURE_COLUMNS, build_features
 
 DATA_PATH = Path("Data/processed/train_merged_clean.csv")
@@ -22,21 +26,44 @@ RANDOM_STATE = 42
 N_TRIALS = int(os.getenv("OPTUNA_TRIALS", "30"))
 
 
-def load_split() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
-    """Build the same chronological train/validation data for every model."""
+@dataclass
+class DataSplits:
+    train_features: pd.DataFrame
+    validation_features: pd.DataFrame
+    test_features: pd.DataFrame
+    train_target: pd.Series
+    validation_target: pd.Series
+    test_target: pd.Series
+    train_dates: pd.Series
+
+
+def load_split() -> DataSplits:
+    """Build shared chronological train, validation, and test data."""
     data = pd.read_csv(DATA_PATH)
     engineered = build_features(data)
-    train_engineered, validation_engineered = time_based_split(engineered)
-    train_features = train_engineered[FEATURE_COLUMNS].replace([np.inf, -np.inf], np.nan)
-    validation_features = validation_engineered[FEATURE_COLUMNS].replace([np.inf, -np.inf], np.nan)
+    partitions = time_based_split(engineered)
 
-    train_valid = train_features.notna().all(axis=1)
-    validation_valid = validation_features.notna().all(axis=1)
-    return (
-        train_features.loc[train_valid].reset_index(drop=True),
-        validation_features.loc[validation_valid].reset_index(drop=True),
-        train_engineered.loc[train_valid, TARGET].reset_index(drop=True),
-        validation_engineered.loc[validation_valid, TARGET].reset_index(drop=True),
+    prepared: list[tuple[pd.DataFrame, pd.Series, pd.Series]] = []
+    for partition in partitions:
+        features = partition[FEATURE_COLUMNS].replace([np.inf, -np.inf], np.nan)
+        valid_rows = features.notna().all(axis=1)
+        prepared.append(
+            (
+                features.loc[valid_rows].reset_index(drop=True),
+                partition.loc[valid_rows, TARGET].reset_index(drop=True),
+                pd.to_datetime(partition.loc[valid_rows, "Date"]).reset_index(drop=True),
+            )
+        )
+
+    train, validation, test = prepared
+    return DataSplits(
+        train_features=train[0],
+        validation_features=validation[0],
+        test_features=test[0],
+        train_target=train[1],
+        validation_target=validation[1],
+        test_target=test[1],
+        train_dates=train[2],
     )
 
 
@@ -45,22 +72,21 @@ def tune_model(
     search_space: Callable[[optuna.Trial], dict[str, Any]],
     x_train: pd.DataFrame,
     y_train: pd.Series,
+    train_dates: pd.Series,
 ) -> dict[str, Any]:
     """Tune a model on chronological folds and return its best parameters."""
-    sample_size = min(len(x_train), 120_000)
-    sample_start = len(x_train) - sample_size
-    x_tune = x_train.iloc[sample_start:]
-    y_tune = y_train.iloc[sample_start:]
-    splitter = TimeSeriesSplit(n_splits=3)
+    folds = list(chronological_date_folds(train_dates))
 
     def objective(trial: optuna.Trial) -> float:
         parameters = search_space(trial)
         fold_scores: list[float] = []
-        for fold_train, fold_validation in splitter.split(x_tune):
+        for fold_train, fold_validation in folds:
             model = make_model(parameters)
-            model.fit(x_tune.iloc[fold_train], y_tune.iloc[fold_train])
-            predictions = model.predict(x_tune.iloc[fold_validation])
-            fold_scores.append(regression_metrics(y_tune.iloc[fold_validation], predictions)["RMSPE"])
+            model.fit(x_train.iloc[fold_train], y_train.iloc[fold_train])
+            predictions = model.predict(x_train.iloc[fold_validation])
+            fold_scores.append(
+                regression_metrics(y_train.iloc[fold_validation], predictions)["RMSPE"]
+            )
         return float(np.mean(fold_scores))
 
     study = optuna.create_study(
@@ -77,21 +103,30 @@ def train_and_save(
     search_space: Callable[[optuna.Trial], dict[str, Any]],
 ) -> None:
     """Tune, fit, evaluate, and persist one model."""
-    x_train, x_validation, y_train, y_validation = load_split()
-    best_parameters = tune_model(make_model, search_space, x_train, y_train)
+    splits = load_split()
+    best_parameters = tune_model(
+        make_model,
+        search_space,
+        splits.train_features,
+        splits.train_target,
+        splits.train_dates,
+    )
     model = make_model(best_parameters)
-    model.fit(x_train, y_train)
-    metrics = regression_metrics(y_validation, model.predict(x_validation))
+    model.fit(splits.train_features, splits.train_target)
+    validation_rmspe = regression_metrics(
+        splits.validation_target,
+        model.predict(splits.validation_features),
+    )["RMSPE"]
     ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(
         {
             "model": model,
             "features": FEATURE_COLUMNS,
-            "metrics": metrics,
+            "validation_rmspe": validation_rmspe,
             "parameters": best_parameters,
         },
         ARTIFACT_DIR / f"{name}.joblib",
         compress=3,
     )
-    print(f"{name}: {metrics}")
+    print(f"{name} validation RMSPE for ensemble weighting: {validation_rmspe:.4f}%")
     print(f"Saved to {ARTIFACT_DIR / f'{name}.joblib'}")
