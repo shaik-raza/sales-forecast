@@ -190,6 +190,12 @@ function metricValue(metrics, key) {
   return Number(metrics[key] || 0);
 }
 
+function setHistoryCardState(state) {
+  document.querySelector(".history-loading").hidden = state !== "loading";
+  document.querySelector(".empty-state").hidden = state !== "empty";
+  document.querySelector(".history-ready").hidden = state !== "summary";
+}
+
 function renderDashboard(metrics, history) {
   const entries = Object.entries(metrics);
   const modelEntries = entries.filter(([name]) => name !== "baseline");
@@ -244,17 +250,17 @@ function renderDashboard(metrics, history) {
     },
   });
 
-  document.querySelector(".history-loading").hidden = true;
   if (history.length === 0) {
-    document.querySelector(".empty-state").hidden = false;
+    setHistoryCardState("empty");
   } else {
     document.querySelector("#history-count").textContent = history.length;
-    document.querySelector(".history-ready").hidden = false;
+    setHistoryCardState("summary");
   }
 }
 
 async function loadDashboard() {
   dashboardLoaded = true;
+  setHistoryCardState("loading");
   try {
     const [metrics, history] = await Promise.all([
       apiRequest("/models/metrics"),
@@ -263,7 +269,7 @@ async function loadDashboard() {
     renderDashboard(metrics, history);
   } catch (error) {
     dashboardLoaded = false;
-    document.querySelector(".history-loading").hidden = true;
+    setHistoryCardState("none");
     showToast(error.message);
   }
 }

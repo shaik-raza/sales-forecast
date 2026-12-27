@@ -110,6 +110,9 @@ h3 { margin-bottom: 0; font-size: 20px; }
 .chart-badge { padding: 6px 9px; border: 1px solid var(--panel-border); border-radius: 999px; color: var(--muted); font-size: 10px; }
 .chart-wrap { position: relative; height: 270px; }
 .history-card h3 { margin-bottom: 25px; }
+.history-loading[hidden],
+.empty-state[hidden],
+.history-ready[hidden] { display: none; }
 .history-loading { display: grid; gap: 14px; }
 .skeleton { display: block; border-radius: 7px; background: linear-gradient(90deg, rgba(151, 164, 255, .09), rgba(151, 164, 255, .22), rgba(151, 164, 255, .09)); background-size: 200% 100%; animation: skeleton-shimmer 1.4s ease-in-out infinite; }
 .skeleton-label { width: 70%; height: 11px; }
